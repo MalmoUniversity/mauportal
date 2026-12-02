@@ -4,6 +4,31 @@ import { SamlStrategy } from '../core/config/saml-config';
 import logger from '../core/utils/logger';
 import { User } from '../core/types/user.types';
 
+const DEFAULT_REDIRECT = '/?authenticated=true';
+
+/**
+ * Only allow same-site relative paths such as "/content/foo?x=1".
+ * Anything else (absolute URLs, "//host", backslash tricks) falls back to the default.
+ */
+function safeRedirectPath(target: unknown, fallback = DEFAULT_REDIRECT): string {
+    if (typeof target !== 'string' || target.length === 0 || target.length > 2048) return fallback;
+
+    // Must start with exactly one slash. "//evil.com" is protocol-relative, and browsers
+    // treat "/\evil.com" like "//evil.com", so backslashes are rejected too.
+    if (!target.startsWith('/') || target.startsWith('//') || target.includes('\\')) return fallback;
+
+    // No control characters (tabs and newlines can be used to hide the host)
+    if (/[\x00-\x1F\x7F]/.test(target)) return fallback;
+
+    // Final check: it must still resolve to the same origin
+    try {
+        if (new URL(target, 'http://localhost').origin !== 'http://localhost') return fallback;
+    } catch {
+        return fallback;
+    }
+    return target;
+}
+
 export class AuthController {
     private strategy: SamlStrategy;
     private strategyInitialized: Promise<void>;
@@ -26,11 +51,11 @@ export class AuthController {
     login = async (req: Request, res: Response) => {
         try {
             await this.ensureInitialized();
-            
-            // Get the returnUrl from query parameter
-            const returnUrl = req.query.returnUrl as string;
+
+            // Get the returnUrl from query parameter; only local paths are accepted
+            const returnUrl = safeRedirectPath(req.query.returnUrl, '');
             logger.info('Initiating SAML login', { returnUrl, sessionID: req.sessionID });
-            
+                             
             // Pass returnUrl as RelayState to SAML
             const loginUrl = await this.strategy.getLoginUrl(returnUrl || undefined);
             logger.info('Redirecting to SAML IdP for authentication', { loginUrl });
@@ -78,7 +103,9 @@ export class AuthController {
                     firstName: profile.attributes?.givenName?.[0],
                     lastName: profile.attributes?.sn?.[0],
                     attributes: profile.attributes,
-                    roles: profile.attributes?.['http://schemas.microsoft.com/ws/2008/06/identity/claims/role'] || []
+		    roles: [].concat(
+    			profile.attributes?.['http://schemas.microsoft.com/ws/2008/06/identity/claims/role'] ?? []
+		    ),
                 };
                 
                 req.session.user = user;
@@ -107,11 +134,12 @@ export class AuthController {
                 attribute: profile.attributes
             });
 
-            // Redirect to the original URL or default to home
-            const redirectUrl = returnUrl || '/?authenticated=true';
+            // Redirect to the original URL (local paths only) or default to home
+            const redirectUrl = safeRedirectPath(returnUrl);
             logger.info('Redirecting after authentication', { redirectUrl });
             res.redirect(redirectUrl);
-        } catch (error) {
+
+            } catch (error) {
             logger.error('Error in SAML callback', { error: error instanceof Error ? error.message : error });
             res.redirect('/login?error=callback_failed');
         }

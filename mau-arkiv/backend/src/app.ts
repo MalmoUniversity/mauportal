@@ -14,8 +14,10 @@ import { requestContextMiddleware } from './middleware/di-middleware';
 import { createAuditLogMiddleware } from './middleware/audit-log-middleware';
 import db from './core/utils/database';
 import c from 'config';
+import { canAccess } from './core/access';
 
 const app = express();
+app.set('trust proxy', 1); // one proxy hop (Nginx)
 const PORT = process.env.PORT || 3000;
 
 navigationManager.load(
@@ -53,6 +55,38 @@ app.use(session({
         domain: process.env.NODE_ENV === 'production' ? 'yourdomain.com' : undefined
     }
 }));
+
+// CSRF protection (session-based). Must come directly after the session
+// middleware so everything registered afterwards is covered.
+const csrfProtection = csrf({ cookie: false });
+
+// The external IdP posts the SAML response here and cannot have a token;
+// this route is protected by the signed assertion instead.
+const csrfExempt = ['/api/auth/saml/callback'];
+
+app.use((req: Request, res: Response, next: any) => {
+    if (csrfExempt.includes(req.path)) return next();
+    csrfProtection(req, res, next);
+});
+
+// Rate limiting for frontend routes
+const frontendRouteLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    max: 200,                 // limit each IP to 200 requests per window
+    standardHeaders: true,
+    legacyHeaders: false,
+});
+
+// Used by Nginx auth_request for /content/*
+app.get('/auth/check', (req: Request, res: Response) => {
+  const user = req.session?.user;
+  if (!user) return res.sendStatus(401);
+
+  const uri = req.get('X-Original-URI') ?? '';
+  if (!canAccess(user.roles ?? [], uri)) return res.sendStatus(403);
+
+  res.sendStatus(200);
+});
 
 // DI middleware - must come after session middleware
 app.use(requestContextMiddleware);
@@ -116,24 +150,6 @@ app.use(cors({
     allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token']
 }));
 
-// CSRF Protection middleware - uses session-based tokens (not cookie-based)
-const csrfProtection = csrf({ cookie: false });
-
-// Apply CSRF protection to all routes
-// For auth routes, we catch and ignore CSRF errors since external IdP won't have tokens
-// For other routes, CSRF validation must pass
-app.use((req: Request, res: Response, next: any) => {
-    csrfProtection(req, res, (err: any) => {
-        // If CSRF validation fails on auth routes, ignore the error and continue
-        if (err && req.path.startsWith('/api/auth/')) {
-            logger.debug('CSRF validation skipped for auth route', { path: req.path });
-            return next();
-        }
-        // For other routes or no error, continue normally (error will be caught by error handler)
-        if (err) return next(err);
-        next();
-    });
-});
 
 // CSRF token endpoint - frontend calls this to get a fresh token
 app.get('/api/csrf-token', (req: Request, res: Response) => {
@@ -156,12 +172,12 @@ if (xslTransformConfig) {
 
 
 // Serve the Angular frontend for all other routes.This is needed for runnig via pm2.
-app.get('/', (req: Request, res: Response) => {
+app.get('/', frontendRouteLimiter, (req: Request, res: Response) => {
     res.sendFile('index.html', { root: 'public' });
 });
 
 // Serve index.html for all routes starting with 'content' to support client-side routing
-app.get('/content/*splat', (req: Request, res: Response) => {
+app.get('/content/*splat', frontendRouteLimiter, (req: Request, res: Response) => {
     res.sendFile('index.html', { root: 'public' });
 });
 
