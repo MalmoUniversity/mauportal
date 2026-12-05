@@ -1,6 +1,50 @@
 import navigationManager from '../models/navigation/navigation-manager';
+import { NavigationItem } from '@mau-arkiv/shared';
 
 const CONTENT_PREFIX = '/content/';
+
+export function hasPrivilege(roles: readonly string[], privilegeGroups: readonly string[] | undefined): boolean {
+    return !!privilegeGroups?.length && privilegeGroups.some(group => roles.includes(group));
+}
+
+export function canAccessNavigationItem(
+    roles: readonly string[],
+    item: NavigationItem | undefined,
+    items: readonly NavigationItem[] = navigationManager.getValue()
+): boolean {
+    if (!item) return false;
+
+    if (item.form && !item.parentUid) return false;
+    const owner = item.form
+        ? items.find(candidate => candidate.uid === item.parentUid)
+        : item;
+
+    return hasPrivilege(roles, owner?.privilegeGroups);
+}
+
+export function canAccessNavigationBranch(
+    roles: readonly string[],
+    item: NavigationItem | undefined,
+    items: readonly NavigationItem[] = navigationManager.getValue()
+): boolean {
+    const visited = new Set<string>();
+    let current = item;
+
+    while (current) {
+        const parentUid = current.parentUid;
+        if (visited.has(current.uid) || !canAccessNavigationItem(roles, current, items)) {
+            return false;
+        }
+        visited.add(current.uid);
+        const parent = parentUid
+            ? items.find(candidate => candidate.uid === parentUid)
+            : undefined;
+        if (parentUid && !parent) return false;
+        current = parent;
+    }
+
+    return !!item;
+}
 
 export function canAccess(roles: string[], uri: string): boolean {
     let path: string;
@@ -16,15 +60,6 @@ export function canAccess(roles: string[], uri: string): boolean {
     const uid = path.slice(CONTENT_PREFIX.length).split('/')[0];
     if (!uid) return false;
 
-    const matches = navigationManager.getValue().filter(i => String(i.uid) === uid);
-    if (matches.length === 0) return false;              // default deny
-
-    // Access is granted if any matching node's owner grants it
-    return matches.some(i => {
-        const owner = i.form && i.parentUid
-            ? navigationManager.getItemByUid(i.parentUid)   // forms use the parent's groups
-            : i;
-        const groups = owner?.privilegeGroups ?? [];
-        return groups.some(g => roles.includes(g));
-    });
+    const items = navigationManager.getValue();
+    return items.some(item => String(item.uid) === uid && canAccessNavigationItem(roles, item, items));
 }

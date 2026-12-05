@@ -19,15 +19,13 @@ export class ContentController extends BaseController {
             const items = navigationManager.getValue();
             const item = items.find(x => x.uid === uid);
 
-            const privilegeItem = item?.form ? items.find(x => x.uid === item.parentUid) : item;
-            
-            ;
-            // Check if user has privilege to access the content
-            if (privilegeItem && !this.hasPrivilege(privilegeItem.privilegeGroups)) {
+            if (item && !this.canAccessItem(item)) {
                 logger.warn('User does not have privilege to access content', { 
                     uid, 
                     user: this.currentUser?.email,
-                    requiredGroups: privilegeItem.privilegeGroups,
+                    requiredGroups: item.form
+                        ? items.find(x => x.uid === item.parentUid)?.privilegeGroups
+                        : item.privilegeGroups,
                     userRoles: this.currentUser?.roles || []
                 });
                 this.forbidden(res, 'You do not have permission to access this content');

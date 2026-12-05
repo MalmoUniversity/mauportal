@@ -56,6 +56,11 @@ try {
             return;
         }
 
+        if (!this.canAccessItem(item)) {
+            this.forbidden(res, 'You do not have permission to access this content');
+            return;
+        }
+
             const archivePath = config.get<string>('archive.path');
             const assumedRoot = config.get<string>('archive.assumedRoot');
 

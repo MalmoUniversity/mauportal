@@ -21,8 +21,8 @@ export function setRoutes(app: any) {
     app.get('/api/auth/metadata', authController.metadata.bind(authController));
 
     // Navigation routes - using DI
-    app.get('/api/nav', resolveController(NavigationController, 'getParsedJson'));
-    app.get('/api/nav2', resolveController(NavigationController, 'getNavigationItems'));
+    app.get('/api/navigation/json', resolveController(NavigationController, 'getParsedJson'));
+    app.get('/api/navigation/items', resolveController(NavigationController, 'getNavigationItems'));
     app.get('/api/nav/:uid', resolveController(NavigationController, 'getItem'));
 
     // Content routes - using DI
