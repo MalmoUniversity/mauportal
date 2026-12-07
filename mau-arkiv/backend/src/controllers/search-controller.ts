@@ -33,12 +33,24 @@ export class SearchController extends BaseController {
         let pool;
         try {
             const { formId, params, orderBy, page, pageSize }: SearchPayload = req.body;
-            const form = this.getForm(uid, res);
+            const item = navigationManager.getItemByUid(uid);
 
             logger.info('Received search request for form ID', { uid });
-            if (!form) {
+            if (!item) {
                 logger.warn('Form with ID not found', { uid });
                 res.status(404).json({ error: 'Form not found' });
+                return;
+            }
+
+            if (!this.canAccessItem(item)) {
+                this.forbidden(res, 'You do not have permission to access this content');
+                return;
+            }
+
+            const form = item.form;
+            if (!form) {
+                logger.warn('Form configuration not found for ID', { uid });
+                res.status(404).json({ error: 'Form configuration not found' });
                 return;
             }
 
@@ -204,26 +216,6 @@ export class SearchController extends BaseController {
         sqlQuery = sqlQuery.replace(/\{1\}/g, `${effectivePage}`);
         sqlQuery = sqlQuery.replace(/\{2\}/g, `${effectivePageSize}`);
         return sqlQuery;
-    }
-
-    // TODO: Should be moved to NavigationManager
-    private getForm(uid: string, res: Response): any {
-        const item = navigationManager.getItemByUid(uid);
-
-        if (!item) {
-            res.status(404).json({ error: "Form not found" });
-            logger.error('Form with ID not found', { uid });
-            return;
-        }
-
-        const form = item?.form;
-        if (!form) {
-            res.status(404).json({ error: "Form configuration not found" });
-            logger.error('Form configuration for ID not found', { uid });
-            return;
-        }
-
-        return form;
     }
 
     private applyParameters(request: sql.Request, params: any, sqlQuery: string) {

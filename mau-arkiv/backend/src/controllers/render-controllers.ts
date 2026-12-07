@@ -39,8 +39,12 @@ export class RenderController extends BaseController {
             const basePath = config.get<string>('archive.path');
             const assumedRoot = config.get<string>('archive.assumedRoot');
             // Resolve the navigation item — same as ArchiveController
-            const item = this.getItem(uid, res);
+            const item = navigationManager.getItemByUid(uid);
             if (!item) return;
+            if (!this.canAccessItem(item)) {
+                this.forbidden(res, 'You do not have permission to access this content');
+                return;
+            }
             const archiveRoot = item.rootUri.replace(assumedRoot, basePath);
             const xmlPath = path.join(archiveRoot, decodedUri);
 
@@ -129,17 +133,5 @@ export class RenderController extends BaseController {
                 default: return c;
             }
         });
-    }
-
-    private getItem(uid: string, res: Response): NavigationItem | undefined {
-        const item = navigationManager.getItemByUid(uid);
-
-        if (!item) {
-            res.status(404).json({ error: 'Not Found', message: 'Navigation item not found' });
-            logger.error('Navigation item not found', { uid });
-            return undefined;
-        }
-
-        return item;
     }
 }

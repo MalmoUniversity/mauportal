@@ -3,6 +3,8 @@ import { RequestContext } from '../services/request-context.service';
 import { User } from '../core/types/user.types';
 import logger from '../core/utils/logger';
 import config from 'config';
+import { NavigationItem } from '@mau-arkiv/shared';
+import { canAccessNavigationItem, hasPrivilege as userHasPrivilege } from '../core/access';
 
 /**
  * Base controller that provides access to the request context
@@ -44,19 +46,11 @@ export abstract class BaseController {
      * @returns true if user has at least one matching role, false otherwise
      */
     protected hasPrivilege(privilegeGroups: string[] | undefined): boolean {
+        return userHasPrivilege(this.currentUser?.roles || [], privilegeGroups);
+    }
 
-        // If no privilege groups specified, access is granted
-        if (!privilegeGroups || privilegeGroups.length === 0) {
-            return false;
-        }
-
-        const user = this.currentUser;
-        if (!user) {
-            return false;
-        }
-
-        const userRoles = user.roles || [];
-        return privilegeGroups.some(group => userRoles.includes(group));
+    protected canAccessItem(item: NavigationItem | undefined): boolean {
+        return canAccessNavigationItem(this.currentUser?.roles || [], item);
     }
 
     /**

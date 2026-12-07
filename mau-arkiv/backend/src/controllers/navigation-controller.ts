@@ -8,6 +8,7 @@ import config from 'config';
 import logger from "../core/utils/logger";
 import { BaseController } from "./base-controller";
 import { RequestContext } from "../services/request-context.service";
+import { canAccessNavigationBranch } from "../core/access";
 
 @injectable()
 export class NavigationController extends BaseController {
@@ -15,12 +16,23 @@ export class NavigationController extends BaseController {
         super(requestContext);
     }
    
+    /**
+     * Get the parsed JSON of mau-portal configuration.
+     * 
+     * It is intended to be used for debugging and development purposes.
+    */
     getParsedJson(req: Request, res: Response): void {
+        
+        if(!config.has('portal-config.debug') || config.get('portal-config.debug') !== true) {
+            logger.warn('Attempt to access navigation config in non-debug mode', { user: this.currentUser?.email });
+            res.status(403).json({ error: 'Access denied' });
+            return;
+        }
+
         try {
             const configRoot: string = config.get('portal-config.path');
             const configPath: string = config.get('portal-config.root-file');
             
-            // You can access current user if needed
             if (this.currentUser) {
                 logger.debug('Navigation request from user', { user: this.currentUser.email });
             }
@@ -41,13 +53,27 @@ export class NavigationController extends BaseController {
         }
     }
 
+    /**
+     * Get the navigation items. 
+     * 
+     * This is the API endpoint to get all navigation items
+     * It is intended to be used for debugging and development purposes.
+     * @param req the http request object
+     * @param res the http response object
+     */
     getNavigationItems(req: Request, res: Response): void {
         logger.debug('Getting all navigation items');
         
+        if(!config.has('portal-config.debug') || config.get('portal-config.debug') !== true) {
+            logger.warn('Attempt to access navigation items in non-debug mode', { user: this.currentUser?.email });
+            res.status(403).json({ error: 'Access denied' });
+            return;
+        }
+
         try {
             const items = navigationManager.getValue();
-            logger.info('Navigation items retrieved', { count: items.length });
-            res.json(navigationManager);
+            logger.info('Navigation items retrieved', { count: items.length }); 
+            res.json(items);
         } catch (error) {
             logger.error('Error retrieving navigation items', { 
                 error: error instanceof Error ? error.message : error 
@@ -56,6 +82,13 @@ export class NavigationController extends BaseController {
         }
     }
 
+    /**
+     * This method retrieves a specific navigation item based on the provided UID. It also checks if the current user has permission to access the item and its children.
+     * 
+     * @param req 
+     * @param res 
+     * @returns 
+     */
     getItem(req: Request, res: Response): void {
         const uid = req.params.uid;
         
@@ -63,7 +96,14 @@ export class NavigationController extends BaseController {
         
         try {
             const item = navigationManager.getValue().find(x => x.uid === uid);
+
+            if (!this.canAccessItem(item)) {
+                this.forbidden(res, 'You do not have permission to access this content');
+                return;
+            }
+
             const children = navigationManager.getValue().filter(x => x.parentUid === uid);
+            
             
             // Check each children and see if user roles has a group that exitsts in privilegeGroups then set the permitted to true otherwise false
             children.forEach(child => {
@@ -96,4 +136,5 @@ export class NavigationController extends BaseController {
             res.status(500).json({ error: 'Internal server error' });
         }
     }
+
 }
