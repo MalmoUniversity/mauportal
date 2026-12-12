@@ -10,6 +10,7 @@ export interface User {
     lastName?: string;
     attributes?: any;
     roles?: string[];
+    providerId?: string;
 }
 
 /**

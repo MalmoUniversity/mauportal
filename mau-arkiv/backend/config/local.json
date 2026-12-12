@@ -3,90 +3,89 @@
        {
             "name": "Arkiv_idx",
             "config": {
-                "server": "<database server>",
+                "server": "192.168.1.231",
                 "database": "Arkiv_idx",
                 "authentication": {
                     "type": "default",
                     "options": {
-                        "userName": "sql-user",
-                        "password": "password"
+                        "userName": "sa",
+                        "password": "Xtr0t3cD8_d3v"
                     }
                 },
                 "options": {
-                    "port": <port number>,
+                    "port": 4433,
                     "encrypt": true,
                     "trustServerCertificate": true,
                     "database": "Arkiv_idx",
                     "connectionTimeout": 60000
                 }
             }
-        },
-	{
-            "name": "Arkiv_app",
-            "config": {
-                "server": "<database server>",
-                "database": "Arkiv_app",
-		"userName": "sql-user",
-                "password": "password",
-                "authentication": {
-                    "type": "default",
-                    "options": {
-                        "userName": "sql-user",
-                        "password": "password"
-                    }
-                },
-                "options": {
-                    "port": <port number>,
-                    "encrypt": true,
-                    "trustServerCertificate": true,
-                    "database": "Arkiv_app",
-                    "connectionTimeout": 60000
-                }
-            }
-        },
-	{
-	      "name": "Arkiv_test",
-            "config": {
-                "server": "<database server>",
-                "database": "Arkiv_test",
-		"userName": "sql-user",
-                "password": "password",
-                "authentication": {
-                    "type": "default",
-                    "options": {
-                        "userName": "sql-user",
-                        "password": "password"
-                    }
-                },
-                "options": {
-                    "port": <port number>,
-                    "encrypt": true,
-                    "trustServerCertificate": true,
-                    "database": "Arkiv_test",
-                    "connectionTimeout": 60000
-                }
-            }
-	}
+        }
     ],
     "archive": {
-        "path": "/mnt",
-        "assumedRoot": "/mnt",
-	"xslTransform": "server",
-	"xslTransform_comment": "alternatives are: 'client' or 'server'"
+        "path": "/var/mau/mau-arkiv/archive/",
+        "assumedRoot": "file://mahfil/MarshalArchive/Arkiv/",
+        "xslTransform": "server"
     },
- "saml": {
-        "issuer": "https://<webserver>/login",
-        "callbackUrl": "https://<webserver>/api/auth/saml/callback",
-        "identifierFormat": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
-        "metadataUrl": "https://<adfs>/federationmetadata/2007-06/federationmetadata.xml",
-        "signatureAlgorithm": "sha256",
-        "sp": {
-            "entity_id": "<idp-identifier>",
-            "assert_endpoint": "https://<webserver>/api/auth/saml/callback",
-      "audience": "https://<webserver>"
+    "auth": {
+        "sessionSecret": "your-secret-key-change-in-production"
+    },
+    "authProviders": [
+        {
+            "id": "provider-a",
+            "name": "Identity Provider A",
+            "caption": "Logga in via A",
+            "type": "saml",
+            "config": {
+                "entryPoint": "http://192.168.1.231:8080/simplesaml/saml2/idp/SSOService.php",
+                "issuer": "mau-arkiv-sp",
+                "callbackUrl": "http://localhost:3000/api/auth/saml/callback",
+                "identifierFormat": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+                "metadataUrl": "http://192.168.1.231:8080/simplesaml/saml2/idp/metadata.php",
+                "signatureAlgorithm": "sha256",
+                "sp": {
+                    "entity_id": "https://arkiv.internal.mau.se/",
+                    "assert_endpoint": "http://localhost:3000/api/auth/saml/callback"
+                },
+                "idp": {
+                    "metadata_url": "http://192.168.1.231:8080/simplesaml/saml2/idp/metadata.php"
+                }
+            }
         },
-        "idp": {
-            "metadata_url": "https://<adfs>/federationmetadata/2007-06/federationmetadata.xml"
+        {
+            "id": "provider-b",
+            "name": "Identity Provider B",
+            "caption": "Logga in via B",
+            "type": "saml",
+            "config": {
+                "entryPoint": "http://192.168.1.231:8080/simplesaml/saml2/idp/SSOService.php",
+                "issuer": "mau-arkiv-sp",
+                "callbackUrl": "http://localhost:3000/api/auth/saml/callback",
+                "identifierFormat": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+                "metadataUrl": "http://192.168.1.231:8080/simplesaml/saml2/idp/metadata.php",
+                "signatureAlgorithm": "sha256",
+                "sp": {
+                    "entity_id": "https://arkiv.internal.mau.se/",
+                    "assert_endpoint": "http://localhost:3000/api/auth/saml/callback"
+                },
+                "idp": {
+                    "metadata_url": "http://192.168.1.231:8080/simplesaml/saml2/idp/metadata.php"
+                }
+            }
+        }
+    ],
+    "logging": {
+        "level": "info",
+        "console": {
+            "enabled": true,
+            "colorize": true
+        },
+        "file": {
+            "enabled": false,
+            "filename": "/var/log/mau-arkiv-%DATE%.log",
+            "maxSize": "20m",
+            "maxFiles": "14d",
+            "datePattern": "YYYY-MM-DD"
         }
     }
 }

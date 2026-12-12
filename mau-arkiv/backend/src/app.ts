@@ -42,9 +42,11 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.static('public'));
 
 // Session configuration
-const samlConfig = config.get<any>('saml');
+const legacySamlConfig = config.has('saml') ? config.get<any>('saml') : undefined;
 app.use(session({
-    secret: samlConfig.sessionSecret || 'your-secret-key',
+    secret: config.has('auth.sessionSecret')
+        ? config.get<string>('auth.sessionSecret')
+        : legacySamlConfig?.sessionSecret || 'your-secret-key',
     resave: false,
     saveUninitialized: false,
     cookie: {

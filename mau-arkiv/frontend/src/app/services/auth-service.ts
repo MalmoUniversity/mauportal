@@ -19,6 +19,17 @@ export interface AuthResponse {
   user?: User;
 }
 
+export interface AuthProvider {
+  id: string;
+  name: string;
+  caption: string;
+  type: 'saml';
+}
+
+export interface AuthProvidersResponse {
+  providers: AuthProvider[];
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -65,13 +76,26 @@ export class AuthService {
     );
   }
 
+  getProviders(): Observable<AuthProvider[]> {
+    return this.http.get<AuthProvidersResponse>(`${this.apiUrl}/auth/providers`, {
+      withCredentials: true
+    }).pipe(
+      map(response => response.providers),
+      catchError(error => {
+        console.error('Failed to load authentication providers:', error);
+        return of([]);
+      })
+    );
+  }
+
   /**
-   * Initiate SAML login
+   * Initiate login with the selected provider
    */
-  login(returnUrl?: string): void {
-    const url = returnUrl 
-      ? `${this.apiUrl}/auth/login?returnUrl=${encodeURIComponent(returnUrl)}`
-      : `${this.apiUrl}/auth/login`;
+  login(providerId: string, returnUrl?: string): void {
+    const params = new URLSearchParams();
+    params.set('providerId', providerId);
+    if (returnUrl) params.set('returnUrl', returnUrl);
+    const url = `${this.apiUrl}/auth/login?${params.toString()}`;
     window.location.href = url;
   }
 

@@ -3,8 +3,29 @@ import { Request, Response } from 'express';
 import { SamlStrategy } from '../core/config/saml-config';
 import logger from '../core/utils/logger';
 import { User } from '../core/types/user.types';
+import config from 'config';
 
 const DEFAULT_REDIRECT = '/?authenticated=true';
+
+export interface AuthProviderDefinition {
+    id: string;
+    name: string;
+    caption: string;
+    type: 'saml';
+    config: any;
+}
+
+export interface PublicAuthProvider {
+    id: string;
+    name: string;
+    caption: string;
+    type: 'saml';
+}
+
+interface RelayStateValue {
+    providerId: string;
+    returnUrl: string;
+}
 
 /**
  * Only allow same-site relative paths such as "/content/foo?x=1".
@@ -30,19 +51,80 @@ function safeRedirectPath(target: unknown, fallback = DEFAULT_REDIRECT): string 
 }
 
 export class AuthController {
-    private strategy: SamlStrategy;
+    private strategies = new Map<string, SamlStrategy>();
+    private providers: AuthProviderDefinition[] = [];
     private strategyInitialized: Promise<void>;
 
     constructor() {
-        this.strategy = new SamlStrategy();
-        this.strategyInitialized = this.ensureInitialized();
+        const configuredProviders = config.has('authProviders')
+            ? config.get<AuthProviderDefinition[]>('authProviders')
+            : [];
+
+        this.providers = configuredProviders.filter(provider =>
+            provider.id &&
+            provider.name &&
+            provider.caption &&
+            provider.type === 'saml' &&
+            provider.config
+        );
+
+        for (const provider of this.providers) {
+            this.strategies.set(provider.id, new SamlStrategy(provider.config));
+        }
+
+        this.strategyInitialized = this.initialize();
     }
 
     /**
      * Ensure strategy is initialized before use
      */
-    private async ensureInitialized() {
+    private async ensureInitialized(): Promise<void> {
         await this.strategyInitialized;
+    }
+
+    private async initialize(): Promise<void> {
+        await Promise.all(Array.from(this.strategies.entries()).map(async ([id, strategy]) => {
+            try {
+                await strategy.initialize();
+                logger.info('SAML provider initialized', { providerId: id });
+            } catch (error) {
+                logger.error('Failed to initialize SAML provider', {
+                    providerId: id,
+                    error: error instanceof Error ? error.message : error
+                });
+            }
+        }));
+    }
+
+    private encodeRelayState(providerId: string, returnUrl: string): string {
+        return Buffer.from(JSON.stringify({ providerId, returnUrl }), 'utf8').toString('base64url');
+    }
+
+    private decodeRelayState(value: unknown): RelayStateValue | undefined {
+        if (typeof value !== 'string' || value.length === 0 || value.length > 2048) return undefined;
+
+        try {
+            const decoded = JSON.parse(Buffer.from(value, 'base64url').toString('utf8')) as RelayStateValue;
+            if (typeof decoded.providerId !== 'string' || typeof decoded.returnUrl !== 'string') return undefined;
+            return decoded;
+        } catch {
+            return undefined;
+        }
+    }
+
+    providersEndpoint = (req: Request, res: Response) => {
+        const publicProviders: PublicAuthProvider[] = this.providers.map(({ id, name, caption, type }) => ({
+            id,
+            name,
+            caption,
+            type
+        }));
+        res.json({ providers: publicProviders });
+    };
+
+    private getStrategy(providerId: unknown): SamlStrategy | undefined {
+        if (typeof providerId !== 'string') return undefined;
+        return this.strategies.get(providerId);
     }
 
     /**
@@ -52,12 +134,19 @@ export class AuthController {
         try {
             await this.ensureInitialized();
 
+            const providerId = req.query.providerId;
+            const strategy = this.getStrategy(providerId);
+            if (!strategy) {
+                return res.status(400).json({ error: 'Unknown or unsupported login provider' });
+            }
+
             // Get the returnUrl from query parameter; only local paths are accepted
             const returnUrl = safeRedirectPath(req.query.returnUrl, '');
-            logger.info('Initiating SAML login', { returnUrl, sessionID: req.sessionID });
+            logger.info('Initiating SAML login', { providerId, returnUrl, sessionID: req.sessionID });
                              
             // Pass returnUrl as RelayState to SAML
-            const loginUrl = await this.strategy.getLoginUrl(returnUrl || undefined);
+            const relayState = this.encodeRelayState(String(providerId), returnUrl);
+            const loginUrl = await strategy.getLoginUrl(relayState);
             logger.info('Redirecting to SAML IdP for authentication', { loginUrl });
             res.redirect(loginUrl);
         } catch (error) {
@@ -79,7 +168,19 @@ export class AuthController {
                 sessionID: req.sessionID 
             });
 
-            const profile = await this.strategy.validateCallback(req.body);
+            const relayState = this.decodeRelayState(req.body.RelayState);
+            if (!relayState) {
+                logger.warn('SAML callback received invalid RelayState');
+                return res.redirect('/login?error=callback_failed');
+            }
+
+            const strategy = this.getStrategy(relayState.providerId);
+            if (!strategy) {
+                logger.warn('SAML callback received unknown provider', { providerId: relayState.providerId });
+                return res.redirect('/login?error=callback_failed');
+            }
+
+            const profile = await strategy.validateCallback(req.body);
             
             logger.info('SAML callback received', { body: req.body, sessionID: req.sessionID });
 
@@ -89,9 +190,11 @@ export class AuthController {
             }
 
 
-            // Get RelayState (returnUrl) from SAML response
-            const returnUrl = req.body.RelayState;
-            logger.info('Retrieved RelayState from SAML response', { returnUrl });
+            const returnUrl = relayState.returnUrl;
+            logger.info('Retrieved RelayState from SAML response', {
+                providerId: relayState.providerId,
+                returnUrl
+            });
 
             // Store user session
             if (req.session) {
@@ -103,9 +206,10 @@ export class AuthController {
                     firstName: profile.attributes?.givenName?.[0],
                     lastName: profile.attributes?.sn?.[0],
                     attributes: profile.attributes,
-		    roles: [].concat(
-    			profile.attributes?.['http://schemas.microsoft.com/ws/2008/06/identity/claims/role'] ?? []
-		    ),
+                        roles: [].concat(
+                            profile.attributes?.['http://schemas.microsoft.com/ws/2008/06/identity/claims/role'] ?? []
+                        ),
+                        providerId: relayState.providerId
                 };
                 
                 req.session.user = user;
@@ -185,7 +289,11 @@ export class AuthController {
 
             // Get SAML logout URL if user was authenticated via SAML
             if (user) {
-                const logoutUrl = await this.strategy.getLogoutUrl(user.nameID, user.nameIDFormat);
+                const strategy = this.getStrategy(user.providerId);
+                if (!strategy) {
+                    return res.redirect('/');
+                }
+                const logoutUrl = await strategy.getLogoutUrl(user.nameID, user.nameIDFormat);
                 logger.info('User logged out, redirecting to SAML IdP logout', { email: user.email });
                 res.redirect(logoutUrl);
             } else {
@@ -203,7 +311,11 @@ export class AuthController {
     metadata = async (req: Request, res: Response) => {
         try {
             await this.ensureInitialized();
-            const metadata = await this.strategy.getMetadata();
+            const strategy = this.getStrategy(req.query.providerId);
+            if (!strategy) {
+                return res.status(400).json({ error: 'Unknown or unsupported login provider' });
+            }
+            const metadata = await strategy.getMetadata();
             res.type('application/xml');
             res.send(metadata);
         } catch (error) {
