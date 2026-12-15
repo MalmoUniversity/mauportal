@@ -42,9 +42,11 @@ app.use(express.urlencoded({ extended: true }));
 app.use(express.static('public'));
 
 // Session configuration
-const samlConfig = config.get<any>('saml');
+const legacySamlConfig = config.has('saml') ? config.get<any>('saml') : undefined;
 app.use(session({
-    secret: samlConfig.sessionSecret || 'your-secret-key',
+    secret: config.has('auth.sessionSecret')
+        ? config.get<string>('auth.sessionSecret')
+        : legacySamlConfig?.sessionSecret || 'your-secret-key',
     resave: false,
     saveUninitialized: false,
     cookie: {
@@ -52,7 +54,7 @@ app.use(session({
         httpOnly: true,
         maxAge: 24 * 60 * 60 * 1000, // 24 hours
         sameSite: 'lax', // Add this - important for cross-origin
-        domain: process.env.NODE_ENV === 'production' ? 'yourdomain.com' : undefined
+        domain: process.env.AUTH_COOKIE_DOMAIN || undefined
     }
 }));
 

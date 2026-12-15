@@ -8,9 +8,18 @@
       <p>Du måste logga in med ditt konto för att komma åt arkivet.</p>
     </mat-card-content>
     <mat-card-actions>
-      <button mat-raised-button color="primary" (click)="login()">
-        Logga in
-      </button>
+      <div *ngFor="let provider of providers" class="login-button-container">
+        <button
+          mat-raised-button
+          color="primary"
+          (click)="login(provider.id)"
+        >
+          {{ provider.caption }}
+        </button>
+      </div>
+      <p *ngIf="providersLoaded && providers.length === 0">
+        Inga inloggningsalternativ är konfigurerade.
+      </p>
     </mat-card-actions>
   </mat-card>
 </div>

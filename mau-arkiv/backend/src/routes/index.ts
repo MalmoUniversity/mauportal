@@ -14,8 +14,10 @@ export function setRoutes(app: any) {
 
     // Authentication routes (don't use DI for auth controller as it manages sessions)
     const authController = new AuthController();
+    app.get('/api/auth/providers', authController.getIdpProvidersList.bind(authController));
     app.get('/api/auth/login', authController.login.bind(authController));
     app.post('/api/auth/saml/callback', authController.callback.bind(authController));
+    app.get('/api/auth/oidc/callback', authController.oidcCallback.bind(authController));
     app.get('/api/auth/me', authController.me.bind(authController));
     app.get('/api/auth/logout', authController.logout.bind(authController));
     app.get('/api/auth/metadata', authController.metadata.bind(authController));

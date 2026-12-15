@@ -72,6 +72,10 @@ This command will build the Angular app and copy the built files to `backend/pub
 
 2. The Angular application will be served from the Express server. You can access it at `http://localhost:3000` (or the port specified in your Express app).
 
+## Authentication providers
+
+The backend supports SAML and OpenID Connect providers. See [SAML_SETUP.md](./SAML_SETUP.md) and [OIDC_SETUP.md](./OIDC_SETUP.md) for provider configuration.
+
 ## License
 
 This project is licensed under the GPLv2 License. See the LICENSE file for details.

@@ -1,12 +1,25 @@
 import saml2 from 'saml2-js';
-import fs from 'fs';
-import path from 'path';
-import config from 'config';
 import logger from '../utils/logger';
 import axios from 'axios';
 import { parseStringPromise } from 'xml2js';
 import { stripPrefix } from 'xml2js/lib/processors';
 import { SamlProfile } from '../types/user.types';
+
+export interface SamlProviderConfig {
+    entryPoint?: string;
+    issuer?: string;
+    callbackUrl: string;
+    identifierFormat?: string;
+    metadataUrl: string;
+    signatureAlgorithm?: string;
+    sp: {
+        entity_id: string;
+        assert_endpoint: string;
+    };
+    idp: {
+        metadata_url: string;
+    };
+}
 
 export class SamlStrategy {
     private serviceProvider: saml2.ServiceProvider;
@@ -15,15 +28,14 @@ export class SamlStrategy {
     private metadataRefreshInterval: number = 3600000; // 1 hour in ms
     private lastMetadataFetch: number = 0;
 
-    constructor() {
-        const samlConfig = config.get<any>('saml');
-        this.metadataUrl = samlConfig.idp.metadata_url;
+    constructor(private readonly providerConfig: SamlProviderConfig) {
+        this.metadataUrl = providerConfig.idp?.metadata_url || providerConfig.metadataUrl;
 
         this.serviceProvider = new saml2.ServiceProvider({
-            entity_id: samlConfig.sp.entity_id,
+            entity_id: providerConfig.sp.entity_id,
             private_key: '',
             certificate: '',
-            assert_endpoint: samlConfig.sp.assert_endpoint,
+            assert_endpoint: providerConfig.sp.assert_endpoint,
             allow_unencrypted_assertion: true
         });
 
