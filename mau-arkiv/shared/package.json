@@ -12,5 +12,8 @@
     },
     "scripts": {
         "build": "tsc -b"
+    },
+    "devDependencies": {
+        "typescript": "~6.0.3"
     }
 }
